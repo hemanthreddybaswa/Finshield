@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FinShield · Contagion simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142642;font:15px/1.5 "Segoe UI",sans-serif}header{background:#0b1d38;color:white}main,header div{max-width:1190px;margin:auto;padding:20px 4%}header div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header strong{font-size:22px;letter-spacing:-.6px}header span{color:#c6dfff}h1{font-size:clamp(24px,4vw,36px);letter-spacing:-1px;margin:10px 0}h2{font-size:18px;margin:0}section,.metric{background:white;border-radius:15px;border:1px solid #d8e0eb;padding:20px;margin-top:16px}label,small,.note{color:#50687a;font-size:13px}label{display:grid;gap:6px;font-weight:600}select,button{font:600 14px "Segoe UI",sans-serif;padding:11px 14px;border-radius:8px;border:1px solid #cad8df;color:inherit;background:white;cursor:pointer}button{background:#1d53b5;color:white;border-color:#1d53b5}button:hover{background:#153f90}button:disabled{opacity:.5;cursor:default}.controls,.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.metric b{display:block;font-size:28px;font-variant-numeric:tabular-nums}.metric:last-child{background:#eaf1fe;color:#153f87}svg{width:100%;display:block;margin:8px auto}#plot{overflow:auto;background:radial-gradient(#dce6ea .9px,transparent 1px) 0 0/16px 16px;margin:12px 0;border-radius:10px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:10px 8px;text-align:right;border-bottom:1px solid #e6edf0;white-space:nowrap}th{font-size:13px;color:#50687a}td:first-child,th:first-child{text-align:left}input{flex:1;accent-color:#1d53b5;min-width:90px}.bad{color:#bb3445}.ok{color:#00735c}.warn{color:#965000}p{margin:10px 0 0}.scroll{overflow-x:auto}footer{margin:20px 0}#round{min-width:110px} @media(max-width:720px){.metrics,.controls{grid-template-columns:1fr 1fr}section,.metric{padding:12px}.metric b{font-size:22px}svg{min-width:580px}header span{font-size:12px}select{min-width:0;width:100%}}
+#custom[hidden]{display:none}.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.legend{font-size:13px;display:flex;flex-wrap:wrap;gap:15px;margin-top:12px}.scroll{max-height:420px}th{position:sticky;top:0;background:white}#plot svg{min-width:690px}#plot svg.basic{min-width:480px}#summary{font-size:14px;color:#50687a}#plot g[data-bank]{cursor:pointer}#plot g[data-bank]:hover circle{stroke:#1b4063;stroke-width:3}#plot{max-height:650px}#policy{min-height:20px}
+</style></head>
+<body><header><div><strong>FinShield</strong><span>Synthetic banking network</span></div></header>
+<main><div class="row"><h1>Contagion simulator</h1><div class="tools"><select id="network" aria-label="Network">
+<option value="4">4 banks · Basic demo</option>
+<option value="20" selected>20 banks · Standard</option>
+<option value="50">50 banks · Advanced</option>
+<option value="100">100 banks · Stress test</option>
+<option value="custom">Custom size</option></select>
+<select id="custom" aria-label="Custom bank count" hidden></select></div></div>
+<div id="connection" role="status" class="note">Offline simulation</div>
+<section><div class="controls">
+<label>Initial bank<select id="target"></select></label>
+<label>Initial loss<select id="shock"></select></label>
+<label>Bond price drop<select id="drop"></select></label>
+<label id="aidLabel"><span id="aidTitle">Capital support</span><select id="aid"></select></label>
+</div><p class="note" id="policy"></p></section>
+<div class="metrics" aria-live="polite">
+<div class="metric">Failures without aid<b id="base"></b></div><div class="metric">Failures with selection<b id="result"></b></div><div class="metric">Gross losses<b id="gross"></b></div><div class="metric">Failures prevented<b id="saved"></b></div>
+</div>
+<section><div class="row"><h2>How losses spread</h2><small>Arrows point from borrower to lender · ₹ crore</small></div>
+<div class="row"><span id="summary"></span><div class="tools"><select id="edges" aria-label="Connections shown"><option value="all">All connections</option><option value="loss">Realized losses</option><option value="focus">Selected bank only</option></select><select id="focus" aria-label="Inspect bank"></select></div></div>
+<div class="legend"><span class="ok">● Healthy</span><span class="warn">● Distressed</span><span class="bad">● Failed</span><span>◎ Initial shock</span></div>
+<div class="note" id="detail"></div>
+<div id="plot"></div>
+<div class="row"><button id="play">Replay</button><input type="range" min="0" id="slider" aria-label="Simulation round"><b id="round"></b></div>
+<p id="event" aria-live="polite"></p><p class="note">The cards show final outcomes. The network and table follow the selected round. Scroll sideways on smaller screens.</p>
+</section>
+<section><div class="row"><h2>Capital by bank</h2><small>All amounts in ₹ crore</small></div>
+<div class="scroll"><table><thead><tr><th>Bank</th><th>Opening</th><th>Bond holdings</th><th>Support</th><th>Remaining</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<footer class="note">Educational simulation using synthetic data. Negative capital triggers failure. Distress means 0–25% of opening capital remains. Defaulted loans have zero recovery. Gross losses include the initial shock, bond losses and loan write-offs, including those at failed banks. This total can count losses at multiple institutions and does not measure net economic damage.</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+let g,banks,run,lender,timer;
+function options(id,values,suffix,selected){
+ el(id).innerHTML=values.map(v=>'<option value="'+v+'">'+v+suffix+'</option>').join('');
+ el(id).value=selected;
+}
+async function request(path,body){
+ const response=await fetch(path,{signal:AbortSignal.timeout(15000),...(body?{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+ }:{})});
+ if(!response.ok)throw Error('HTTP '+response.status);
+ return response.json();
+}
+async function live(action){
+ const main=document.querySelector('main');
+ main.inert=true;
+ el('connection').textContent='Calculating with FastAPI…';
+ try{
+  await action();
+  el('connection').textContent='Connected to FastAPI · Results calculated in Python';
+  main.inert=false;
+ }catch(error){
+  el('connection').textContent='Unable to load results. Check the server and refresh this page. '+error.message;
+  for(const section of main.querySelectorAll('section,.metrics'))section.hidden=true;
+  main.inert=false;
+ }
+}
+async function setup(){
+ stop();
+ const custom=el('network').value==='custom';
+ el('custom').hidden=!custom;
+ const size=custom?el('custom').value:el('network').value;
+ g=data?data[size]:await request('/network?size='+size);
+ banks=Object.keys(g.nodes);
+ options('target',banks,'',banks[1]==='B02'?'B02':'A');
+ options('shock',[0,60,120,180],' Cr',120);
+ options('drop',banks.length===4?[0]:[0,10,20,30],'%',0);
+ el('drop').disabled=banks.length===4;
+ options('aid',[0,30,60,90],' Cr',0);
+ options('focus',banks,'',el('target').value);
+ el('edges').value=banks.length>20?'focus':'all';
+ return update();
+}
+const failures=r=>r.at(-1)[0].filter(x=>x<0).length;
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Replay'}
+// New defaults are settled together. The last frame is the stable state.
+function simulate(graph,target,shock,recipient,support,drop){
+ const ids=Object.keys(graph.nodes),capital={},settled=new Set(),frames=[];
+ let loss=shock;
+ for(const id of ids){
+  const node=graph.nodes[id],markdown=node.bonds*drop/100;
+  capital[id]=node.capital-markdown-(id===target?shock:0)+(id===recipient?support:0);
+  loss+=markdown;
+ }
+ while(true){
+  const fresh=new Set(ids.filter(id=>capital[id]<0&&!settled.has(id)));
+  frames.push([ids.map(id=>capital[id]),loss]);
+  if(!fresh.size)return frames;
+  for(const id of fresh)settled.add(id);
+  for(const [creditor,borrower,amount] of graph.links){
+   if(fresh.has(borrower)){capital[creditor]-=amount;loss+=amount}
+  }
+ }
+}
+async function update(){
+ stop();
+ const t=el('target').value;
+ lender=g.links.filter(e=>e[1]===t).sort((a,b)=>b[2]-a[2])[0]?.[0];
+ el('aid').disabled=!lender;
+ if(!lender)el('aid').value=0;
+ el('aidTitle').textContent=lender?'Support for '+lender:'Capital support';
+ el('policy').textContent=lender?'Support goes to '+lender+', the largest direct lender to '+t+', before losses spread. Choose 0 Cr to see the unassisted cascade.':'This bank has no direct lender in the network.';
+ const calculate=aid=>simulate(g,t,+el('shock').value,lender,aid,+el('drop').value);
+ let base;
+ if(data){
+  run=calculate(+el('aid').value);
+  base=failures(calculate(0));
+ }else{
+  const result=await request('/intervention',{
+   size:banks.length,bank_id:t,shock_amount:+el('shock').value,
+   price_drop:+el('drop').value,capital_support:+el('aid').value,recipient:lender
+  });
+  run=result.assisted.rounds.map(frame=>[banks.map(b=>frame.capital[b]),frame.losses]);
+  base=result.baseline.failed_banks;
+ }
+ el('base').textContent=base+' / '+banks.length;
+ el('result').textContent=failures(run)+' / '+banks.length;
+ el('saved').textContent=base-failures(run);
+ el('gross').textContent='₹'+run.at(-1)[1]+' Cr';
+ el('slider').max=run.length-1;el('slider').value=run.length-1;draw();
+}
+function draw(){
+ const k=+el('slider').value, caps=run[k][0], big=banks.length>4;
+ const grid=banks.length>20,cols=Math.min(10,Math.ceil(Math.sqrt(banks.length*1.6)));
+ const positions={},h=grid?Math.ceil(banks.length/cols)*70:big?530:184,r=big?22:39;
+ const focus=el('focus').value,mode=el('edges').value;
+ const related=g.links.filter(([a,b])=>a===focus||b===focus);
+ el('summary').textContent=banks.length+' banks · '+g.links.length+' loans · '+caps.filter(v=>v<0).length+' failed so far';
+ el('detail').textContent=focus+' · Capital ₹'+caps[banks.indexOf(focus)]+' Cr · '+related.map(([a,b,w])=>a===focus?'Lent ₹'+w+' Cr to '+b:'Owes '+a+' ₹'+w+' Cr').join(' · ');
+ banks.forEach((b,i)=>{
+  const angle=i*2*Math.PI/banks.length-Math.PI/2,row=Math.floor(i/cols),col=row%2?cols-1-i%cols:i%cols;
+  positions[b]=grid?[(col+.5)*900/cols,35+row*70]:big?[450+396*Math.cos(angle),265+233*Math.sin(angle)]:[105+i*230,90];
+ });
+ let svg='<svg class="'+(big?'large':'basic')+'" role="img" aria-label="Loss propagation network" viewBox="0 0 900 '+h+'"><defs>';
+ for(const [name,color] of [['plain','#8299aa'],['loss','#ce4657']])svg+='<marker id="'+name+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="'+color+'" d="M0 0L10 5L0 10Z"/></marker>';
+ svg+='</defs>';
+ for(const [to,from,w] of g.links){
+ const [x,y]=positions[from],[u,v]=positions[to],len=Math.hypot(u-x,v-y),gap=(r+4)/len,hit=k>0&&run[k-1][0][banks.indexOf(from)]<0;
+ if(mode==='focus'&&from!==focus&&to!==focus)continue;
+ if(mode==='loss'&&!hit)continue;
+ svg+='<line x1="'+x+'" y1="'+y+'" x2="'+(u+(x-u)*gap)+'" y2="'+(v+(y-v)*gap)+'" stroke="'+(hit?'#ce4657':'#8299aa')+'" stroke-width="'+(big?1.4:2.5)+'" opacity="'+(mode==='all'&&big&&!hit ? (grid ? .18 : .48) : 1)+'" marker-end="url(#'+(hit?'loss':'plain')+')"><title>'+from+' owes '+to+' ₹'+w+' Cr</title></line>';
+ if(!big)svg+='<text x="'+((x+u)/2)+'" y="75" text-anchor="middle" fill="#415b70" font-size="16">₹'+w+' Cr</text>';
+ }
+ let rows='',fresh=[];
+ banks.forEach((b,i)=>{
+ const [x,y]=positions[b],node=g.nodes[b],v=caps[i],s=v<0?2:v<=node.capital*.25?1:0;
+ if(s===2&&(!k||run[k-1][0][i]>=0))fresh.push(b);
+ const status=['Healthy','Distressed','Failed'][s];
+ svg+='<g data-bank="'+b+'" transform="translate('+x+' '+y+')"><title>'+b+' · '+status+' · ₹'+v+' Cr</title>'+(b===el('target').value?'<circle r="'+(r+4)+'" fill="none" stroke="#172f54" stroke-width="2"/>':'')+(b===focus&&mode==='focus'?'<circle r="'+(r+7)+'" fill="none" stroke="#3374cb" stroke-width="2"/>':'')+'<circle r="'+r+'" fill="'+['#00735c','#995a06','#bb3445'][s]+'"/><text text-anchor="middle" fill="white" y="5" font-size="'+(big?13:17)+'" font-weight="bold">'+(big?b:'Bank '+b)+'</text>';
+ if(!big)svg+='<text text-anchor="middle" y="66" font-size="17" fill="#142642">₹'+v+' Cr</text>';
+ svg+='</g>';
+ rows+='<tr><td>'+b+'</td><td>'+node.capital+'</td><td>'+node.bonds+'</td><td>'+(b===lender?el('aid').value:0)+'</td><td>'+v+'</td><td class="'+['ok','warn','bad'][s]+'">'+status+'</td></tr>';
+ });
+ el('plot').innerHTML=svg+'</svg>';el('rows').innerHTML=rows;
+ el('round').textContent=k===run.length-1?'Stable':'Round '+(k+1);
+ el('event').textContent=fresh.length?'New failures: '+fresh.join(', '):'No new failures. The network is stable.';
+ el('play').disabled=run.length===1;
+}
+options('custom',Array.from({length:97},(_,i)=>i+4),' banks',35);
+const execute=action=>data?action():live(action);
+el('network').onchange=el('custom').onchange=()=>execute(setup);
+el('edges').onchange=draw;
+el('focus').onchange=()=>{el('edges').value='focus';draw()};
+el('plot').onclick=e=>{
+ const node=e.target.closest('[data-bank]');
+ if(node){el('focus').value=node.dataset.bank;el('focus').onchange()}
+};
+for(const id of ['target','shock','drop','aid'])el(id).onchange=()=>{if(id==='target')el('focus').value=el(id).value;return execute(update)};
+el('slider').oninput=()=>{stop();draw()};
+el('play').onclick=()=>{
+ if(timer){stop();return}
+ el('slider').value=0;draw();el('play').textContent='Pause';
+ timer=setInterval(()=>{el('slider').value=+el('slider').value+1;draw();if(+el('slider').value===run.length-1)stop()},1350);
+};
+execute(setup);
+</script></body></html>

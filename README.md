@@ -1,173 +1,194 @@
-# Finshield
+# FinShield
 
-**Simulate the Crisis. Identify the Risk. Protect the System**
+Explore how a bank failure spreads through a network of 4 to 100 synthetic banks. Replay each loss, inspect loan exposures, and compare the same shock with and without capital support.
 
-# Interdependent Financial Network Contagion and Systemic Risk Simulation
+![FinShield simulator with its default 20-bank network](docs/simulator.png)
 
-FinShield AI is a proposed web application for exploring how a financial shock at one bank can spread through a network of 20–50 synthetic banks. Users will be able to replay the same crisis with different rescue strategies and compare how many banks survive, how much they lose, and how much support each strategy costs.
+## Explore the visualization
 
-> **Project status — Design stage.** This README describes the planned prototype. The example below is a hand calculation. The application, automated tests, and live deployment are pending.
+In **Simulator**, red arrows show loan write-offs, while muted arrows show other loans. The white ring marks the initial shock. Select a bank to see its status and remaining capital. **Bank details** breaks its capital down into opening capital, support, losses and remaining capital. Select a loan to inspect the borrower and lender.
 
-## Example: Can ₹30 crore prevent three more failures?
+Switch to **Losses by round**. Each bar shows only new losses for that round. The top summary shows final totals, while the replay controls, bank statuses and capital table follow the selected round. Select a bar and return to **Network** to inspect that moment. Settlement includes any last write-offs after the last new default. In the default example, round 2 records ₹240 crore from B02.
 
-Suppose Bank A loses ₹120 crore. Bank B lent money to A, Bank C lent to B, and Bank D lent to C. In this example, a bank fails when its capital falls below zero, and lenders recover nothing from a failed borrower.
+![Losses by round](docs/round-losses.png)
 
-```mermaid
-flowchart LR
-    A[Bank A] -->|₹70 Cr loss| B[Bank B]
-    B -->|₹60 Cr loss| C[Bank C]
-    C -->|₹40 Cr loss| D[Bank D]
+## Deploy a demo on Render
+
+Create a Python web service connected to this repository. Keep the root directory blank. FastAPI serves the included React build from `frontend/dist`.
+
+- Build command — `pip install -r requirements.txt`
+- Start command — `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+- Health check path — `/health`
+
+Open the service URL and confirm that the dashboard loads. Use only synthetic data. Anyone with access can see and delete shared runs. Free instances lose local SQLite history on restart, spin-down or redeploy. For persistent history on a paid instance, mount a disk at `/var/data` and set `FINSHIELD_DB` to `/var/data/finshield.sqlite3`. Add access controls before storing private data.
+
+## Run the project
+
+**Full Windows dashboard** — Extract the entire ZIP into one folder. Double-click `start.bat`, keep the terminal open and open the URL printed in the terminal after startup. FinShield tries port 8000 first, then 8001–8010, then a free port assigned by Windows. Use the printed port for the dashboard and /docs. Press Ctrl+C in the terminal to stop it. No GitHub, Vercel, Render or Node.js account is required.
+
+The Windows package includes local dependencies for standard 64-bit CPython 3.13 on x64 Windows. Keep `vendor/packages-win64-py313.zip` compressed. The launcher automatically extracts this cache into `.runtime/` on first use. Other supported Python versions (3.10+) use a virtual environment and need internet on the first run. The optional [API documentation](http://127.0.0.1:8000/docs) may load external resources.
+
+**Classic offline demo** — Open [FinShield.html](FinShield.html) directly for a simpler simulator without the full analysis tools or database.
+
+For macOS or Linux, run these commands from the project root.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-The arrows show how **losses spread** from a defaulting borrower to its lenders. The underlying loan records run in the opposite direction, from lender to borrower.
+The live dashboard fetches the network and comparison results from FastAPI on the same origin. NetworkX and Python calculate each round. No database or API keys are required.
 
-| Bank | Starting capital | Loss without support | Capital after loss | Capital with support for B |
-| --- | ---: | ---: | ---: | ---: |
-| A | ₹100 Cr | ₹120 Cr | −₹20 Cr | −₹20 Cr |
-| B | ₹50 Cr | ₹70 Cr | −₹20 Cr | ₹10 Cr |
-| C | ₹40 Cr | ₹60 Cr | −₹20 Cr | ₹40 Cr |
-| D | ₹30 Cr | ₹40 Cr | −₹10 Cr | ₹30 Cr |
+## Step 9 · SQLite experiment history
 
-Without intervention, all four banks fail. If Bank B receives ₹30 crore before absorbing the loss, it retains **₹50 Cr + ₹30 Cr − ₹70 Cr = ₹10 Cr**. It can repay Bank C, so the cascade stops after Bank A. Only one bank fails.
+Use **Save run** on Simulator, Risk ranking, Interventions, Monte Carlo or Sensitivity. Enter a name and choose **Save experiment**. Saving is manual. The server validates the settings, repeats the calculation and archives the settings, results, timestamp and application version. It does not store graph positions or the current replay frame.
 
-## Planned dashboard
+![Two saved simulations compared in History](docs/history.png)
 
-1. **Explore the network.** Inspect each bank’s capital, liquidity, outstanding loans, and asset holdings.
-2. **Apply a shock.** Choose a bank and a loss amount, or reduce the price of an asset held by several banks.
-3. **Replay the cascade.** Step through each round and see which banks are healthy, distressed, or failed. Inspect the source of each loss.
-4. **Compare interventions.** Replay the same scenario with no support, random support, or targeted support. Compare random and targeted allocations under the same budget.
-5. **Review outcomes.** Compare failures, gross simulated losses, cascade depth, and support used.
+Open **History** to search by name or filter by experiment type. Select a run to see key results and settings. Select a second run of the same type to compare them. Blue rows highlight differences. **Download JSON** retrieves the original snapshot, including full simulation rounds or trial data where applicable. **Reopen** runs the saved inputs with the current code. Results can change if the model changes. Deleting a run requires confirmation and cannot be undone.
 
-## How the simulation will work
+### Local storage and backups
 
-### Two ways losses spread
+Python includes SQLite. The live app creates `data/finshield.sqlite3` on the first history request. Stop the server before copying that file for backup. To keep history when moving to a new project folder, copy the database to the same relative location before starting the new version. Alternatively set the `FINSHIELD_DB` environment variable to an absolute database file path before starting the server.
 
-- **Interbank lending.** Each bank is a node in a directed graph. Each edge records a loan from a lender to a borrower, weighted by the outstanding amount. When a borrower defaults, its lenders lose the unrecovered portion of their loans.
-- **Shared asset holdings.** A price decline affects every bank holding the asset, even when those banks have no direct loans between them. For example, a 20% price drop on a ₹50 crore holding produces a ₹10 crore loss.
+The classic offline HTML demo has no database. The ZIP excludes databases and the Git ignore rules exclude the data directory. If uploading through a browser, omit the data directory and virtual environment. History is shared by everyone who can access this server. Keep private experiments local.
 
-### Round-by-round calculation
+## Step 8 · Sensitivity analysis
 
-After applying the initial shock, the engine will update each bank’s capital using the losses and support recorded for that round.
+Open **Sensitivity** on the live dashboard. Choose one adjustment to apply across all banks before each shock. Increase opening capital, reduce interbank loan amounts, or reduce shared bond holdings. The four-bank example has no bonds. The classic offline demo does not include this analysis.
 
-```text
-Closing capital = Opening capital
-                − New losses on loans
-                − New losses on shared assets
-                + New capital support
-```
+![Sensitivity analysis dashboard](docs/sensitivity.png)
 
-The engine will calculate losses for all banks before updating their status together. Each defaulted loan will be charged once, and asset losses will reflect only the latest price change. The simulation will stop when no further losses or status changes occur.
+Each experiment uses the original network and five changes from 10% to 50%. For each level, the same seed reproduces identical initial banks, shock amounts and bond price drops. There is no rescue aid. The model excludes funding costs and reinvestment. Switching the chart metric shows average failures, mean losses, widespread failure frequency or 95th percentile loss. Select a bar to see how many trials had fewer, equal or more failures than their baseline counterparts. **Export comparison CSV** saves all six levels with the settings.
 
-Liquidity support will be tracked separately from capital injections. Exposure limits will be tested as a preventive measure before the shock.
+For 20 banks and 1,000 trials per level with seed 42, maximum initial loss ₹180 crore and maximum bond drop 20%, a 20% increase in opening capital lowered the number of trials with at least ten failures from 77 to 26. In 329 paired trials fewer banks failed, while 671 had unchanged counts.
 
-### Measuring systemic risk
+## Step 7 · Monte Carlo simulation
 
-| Experiment | Method | What it shows |
-| --- | --- | --- |
-| Systemic importance | Trigger each bank’s failure separately on the same network | Which failures cause the most additional defaults and losses |
-| Intervention comparison | Replay identical shocks with different support allocations | How many failures each strategy prevents for a given budget |
-| Monte Carlo simulation | Run randomized scenarios with recorded seeds, for example 1,000 trials | Average and worst-case cascade size, average losses, and frequency of widespread failure |
-| Sensitivity analysis | Vary one parameter at a time while replaying the same scenarios | How outcomes change as capital buffers, recovery rates, or exposures change |
+Select **Monte Carlo** on the live dashboard. The first visit uses the simulator’s network size. Adjust the bank count, number of trials, random seed, shock limits and widespread failure threshold. Settings update automatically. Choose **Open** beside a trial to reproduce it in Simulator, or **Export trials CSV** to save all inputs and outcomes. The classic offline demo does not include this module.
 
-The core simulation uses graph algorithms and numerical calculations. It requires no trained AI model, paid AI API, or GPU.
+![Monte Carlo experiment results](docs/monte-carlo.png)
 
-## Proposed technology stack
+Each trial starts from the same synthetic network with no support. The program independently draws a bank, an initial loss (₹5 crore increments) and a bond price drop (1 percentage point increments) uniformly from their allowed values, including zero and the configured maxima. The four-bank example has no bonds. The seed controls the shock draws. Capital, loans and asset holdings stay fixed within an experiment.
 
-| Component | Tools |
-| --- | --- |
-| Web interface | React, Vite, Tailwind CSS |
-| Network visualization and charts | Cytoscape.js, Recharts |
-| API and input validation | Python, FastAPI, Pydantic, Uvicorn |
-| Graph and numerical analysis | NetworkX, NumPy, pandas |
-| Data storage | CSV and JSON for the prototype, optional PostgreSQL for saved runs |
-| Development and testing | VS Code, Git, GitHub, pytest, Postman, Swagger UI |
-| Deployment | Vercel for the frontend, Render for the backend, GitHub Actions for automated checks |
+Widespread failure means at least the selected fraction of banks fail, rounding up to a whole bank. The loss percentile uses the nearest-rank method. These are frequencies under synthetic assumptions, not real-world forecasts.
 
-## Proposed repository structure
+**Reproduce the example** using 20 banks, 1,000 trials, seed 42, maximum loss ₹180 crore, maximum bond drop 20% and threshold 50%. In 77 trials at least 10 banks failed. Trial 197 applies ₹170 crore to B18 with a 19% bond drop, producing 16 failures and ₹2,488 crore in gross losses.
 
-```text
-FinShield-AI/
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── charts/
-│   │   ├── services/
-│   │   └── App.jsx
-│   └── package.json
-├── backend/
-│   ├── main.py
-│   ├── graph_engine.py
-│   ├── simulation.py
-│   ├── intervention.py
-│   ├── risk_ranking.py
-│   ├── monte_carlo.py
-│   ├── sensitivity.py
-│   ├── data/
-│   │   ├── banks.csv
-│   │   ├── loans.csv
-│   │   └── assets.csv
-│   ├── tests/
-│   └── requirements.txt
-└── README.md
-```
+## Step 6 · Intervention optimization
 
-The data generator will use a fixed random seed so a scenario can be reproduced. Monetary values will be recorded in Indian rupees, in crores (₹ Cr).
+Set a shock in **Simulator**, then open **Interventions** in the live dashboard. The optimizer uses the same network, loss and bond price drop. It replaces manual assistance with a new plan. Enter a whole-crore budget and decide whether the initially shocked bank can receive aid. **Export plan** saves the inputs, outcomes and grants as JSON.
 
-## Planned API
+![Capital support comparison](docs/interventions.png)
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/banks` | List banks and their financial buffers |
-| GET | `/network` | Retrieve lending relationships and shared holdings |
-| POST | `/simulate` | Apply a shock and return the results for each round |
-| POST | `/intervention` | Compare rescue strategies under a specified budget |
-| GET | `/risk-ranking` | Rank banks by the impact of their failure |
-| POST | `/monte-carlo` | Run randomized scenarios |
-| POST | `/sensitivity` | Evaluate a range of values for one parameter |
+The optimizer tries a grant for each eligible failed bank. When a grant keeps that bank solvent, it removes excess funding down to the smallest whole-crore grant that preserves the result. It chooses the trial with the fewest failures, breaking ties by gross losses and then spending. It repeats until no affordable single grant improves the outcome. All selected grants are applied together before the shock. This greedy method can miss better combinations.
 
-## Development and deployment plan
+Random support uses the exact same grant amounts, assigned without replacement to eligible banks in 100 draws with seed 42. The shock stays fixed. Fractional failures represent a mean. The budget is a ceiling, and the model allows zero capital to count as distressed but surviving.
 
-The commands below assume the proposed source files and dependency manifests have been added. They cannot run from this README alone.
+For the default B02 shock, ₹40 crore to B08 and ₹30 crore to B01 reduce failures from seven to one. Both recipients finish at zero capital. With a ₹100 crore ceiling, ₹30 crore remains unused.
 
-### Local development
+## Step 5 · Systemic risk ranking
 
-From the repository root, start the backend in a PowerShell terminal with Python installed.
+Select **Risk ranking** in the live dashboard. Choose a network size, select any bank, and use **Simulate default** to replay its exact scenario. **Export CSV** downloads all ranks, loan losses, direct exposures and affected banks for the selected network. The standalone offline demo does not include this analysis.
 
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
-```
+![Risk ranking for 20 synthetic banks](docs/risk-ranking.png)
 
-In a second PowerShell terminal, start the frontend from the repository root with Node.js and npm installed.
+Each run starts from the same opening balances. One bank receives a loss equal to its capital plus ₹5 crore, forcing a default. No capital support or bond price drop is applied. Banks are ordered by the number of **other** banks that fail, then by total loan write-offs. Identical outcomes share a rank. Direct exposure is the sum of loans owed by the initial bank. Loan losses include write-offs throughout the cascade, excluding the initial shock. The ranking measures impact conditional on failure, not the probability of failure.
 
-```powershell
+In the 20-bank example, B02 owes ₹240 crore to three lenders. Its default leads to six additional failures and ₹910 crore in total write-offs. The simulator shows ₹995 crore in gross losses because it includes B02’s ₹85 crore initial shock.
+
+## Step 4 · Interactive bank network
+
+The React dashboard includes Cytoscape.js in its local bundle. The standalone HTML demo retains the original SVG view.
+
+- Drag a bank to rearrange it. Pan on the background and zoom with the wheel, pinch gesture or + and − buttons. **Fit** frames the current positions. **Reset layout** restores the original arrangement.
+- Selecting a bank shows its capital and loans. Use the **Inspect bank** list to select a bank by ID. This leaves the financial shock unchanged.
+- Arrows point from the borrower to the lender. Thicker lines indicate larger loans. Red arrows show losses already booked. Select a connection to inspect the amount and repayment status, or enable **Loan amounts** for labels.
+- Choose **All loans**, **Losses only** or **Selected bank** to adjust which connections appear. Replay preserves the current layout. Changing the scenario starts a new layout.
+- In the four-bank example, select the link between B and C. In round 1 the loan is outstanding. In round 2 B fails. In round 3 C records the ₹60 crore loss.
+
+## Step 3 · React dashboard
+
+Open the server address above to use React and Tailwind CSS. On small screens select **Edit** to adjust the scenario. Metrics reflect final results. The network, bank details and table follow the selected replay round. Select a recipient to test an alternative intervention. **Export JSON** saves inputs, loans and both runs.
+
+The prebuilt dashboard works without Node.js. The packaged assets were compiled from locally installed React and Tailwind packages. For source development, use Node.js 22.12+ with the FastAPI server running. From the project root, run the following commands.
+
+```sh
 cd frontend
 npm install
-$env:VITE_API_URL = "http://localhost:8000"
 npm run dev
 ```
 
-Open the local URL printed by Vite. The planned FastAPI documentation will be available at `http://localhost:8000/docs`. Configure FastAPI’s allowed origins to include the local frontend URL.
+Open the development URL printed by Vite. Use `npm run build` in the same folder to refresh `frontend/dist/` before sharing changes. The Vite rebuild path has not been tested in this release. The Python build script below only regenerates the classic offline demo.
 
-### Cloud deployment
+## First experiment
 
-1. Push the frontend and backend source code to GitHub.
-2. Create a [Render web service](https://render.com/docs/deploy-fastapi) using `backend` as the root directory. Build with `pip install -r requirements.txt` and start with `uvicorn main:app --host 0.0.0.0 --port $PORT`.
-3. Import the repository into [Vercel](https://vercel.com/docs/frameworks/frontend/vite). Select `frontend` as the root directory, use the Vite preset, and set `VITE_API_URL` to the deployed Render URL before building.
-4. Add the deployed frontend origin to the [FastAPI CORS configuration](https://fastapi.tiangolo.com/tutorial/cors/) and verify that the dashboard can load the network and run a scenario.
+1. Switch from the default 20 banks to the four-bank network. Select Bank A and the ₹120 crore initial loss.
+2. Set support to 0 Cr and select Replay. A, B, C and D fail in successive rounds.
+3. Set support to 30 Cr. Bank B retains ₹10 crore and only A fails.
+4. Switch to 20 banks. Try B02 with a ₹120 crore shock, no support and a 0% bond price drop. Seven banks fail. Change the bond price drop to see how shared holdings affect the same network.
 
-## Prototype validation checklist
+## Network sizes and controls
 
-- [ ] Reproduce four failures without support and one failure with ₹30 crore of support for Bank B.
-- [ ] Confirm that a defaulted loan causes a loss only once across multiple rounds.
-- [ ] Verify that a shared asset price drop affects two banks with no direct lending relationship.
-- [ ] Reproduce identical results with the same input data, parameters, and random seed.
-- [ ] Compare random and targeted support using the same scenarios and budget.
-- [ ] Verify that the dashboard totals match the round-by-round simulation records.
+Choose 4, 20, 50 or 100 banks, or choose Custom size for any integer from 4 through 100. The four-bank network always uses the worked example. Other sizes use independent seeded networks, so changes in results may reflect different loans and capital as well as size.
 
-## Scope and limitations
+The initial support is zero. Click any bank to inspect its loans without changing the shock target. Above 20 banks, the graph starts with the selected bank’s links. Choose All loans or Losses only to explore other links. Red links indicate loans already written off. The stress test is a single scenario, not a Monte Carlo experiment.
 
-FinShield AI is intended for education and experimentation with synthetic data. Its results depend on assumptions about capital, default thresholds, asset prices, and recovery rates. The model has not been validated for real-world banking decisions or regulatory use.
+## FastAPI endpoints
+
+| Method | Route | Result |
+| --- | --- | --- |
+| GET | `/health` | Server status |
+| GET | `/banks?size=20` | Bank IDs, opening capital and bond holdings |
+| GET | `/network?size=20` | Nodes and loans in lender, borrower, amount order |
+| GET | `/risk-ranking?size=20` | Independent default scenarios sorted by systemic impact |
+| POST | `/history` | Save a named run with name, kind and settings |
+| GET | `/history` | List summaries, newest first |
+| GET | `/history/{item_id}` | Retrieve a complete snapshot |
+| DELETE | `/history/{item_id}` | Remove one saved snapshot |
+| POST | `/sensitivity` | Monte Carlo settings with 1–1,000 trials per level and parameter `capital`, `exposure` or `bonds`. Returns six levels and paired comparisons. |
+| POST | `/monte-carlo` | Submit `{}` for defaults or set size, runs (1–5,000), seed, max_shock, max_drop and threshold_pct. Returns settings, summary and all trials. |
+| POST | `/optimize` | Compare targeted and random grants with no aid. Send size, bank_id, shock_amount, budget, optional price_drop and include_initial (default false). |
+| POST | `/simulate` | Unassisted losses, defaults and capital by round |
+| POST | `/intervention` | Baseline and assisted runs with the number of failures prevented |
+
+Try this request in PowerShell while the server is running.
+
+```powershell
+$body = @{ size = 4; bank_id = 'A'; shock_amount = 120; capital_support = 30 } | ConvertTo-Json
+Invoke-RestMethod -Uri http://127.0.0.1:8000/intervention -Method Post -ContentType application/json -Body $body
+```
+
+The expected recipient is B and the expected number of failures prevented is 3. Monetary inputs are whole crore rupees. Optional `price_drop` ranges from 0 to 100 percent. The intervention route accepts an optional `recipient` bank ID. Omit `capital_support` and `recipient` when calling `/simulate`. Each response includes a final stable snapshot, which does not count as a default round.
+
+## Repository layout
+
+- `backend/` contains the FastAPI app, simulation model, `risk_ranking.py`, `intervention.py`, `monte_carlo.py`, `sensitivity.py` and `history.py`.
+- `frontend/` contains React source in `src/`, ready-to-run browser files in `dist/`, and the classic offline template in `dashboard.html`.
+- `tests/` contains simulation, ranking, grant allocation, Monte Carlo and HTTP endpoint tests.
+- `docs/` contains dashboard screenshots.
+- `build.py` and `verify_dashboard.py` generate and verify the standalone demo.
+
+## Rebuild and test
+
+Use Python 3.10 or later. From this directory in PowerShell, run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest -v
+.\.venv\Scripts\python.exe build.py
+```
+
+- `backend/simulation.py` constructs directed NetworkX graphs and calculates synchronous default rounds. Loan records point from lender to borrower. The dashboard shows loss propagation in the reverse direction.
+- `tests/test_simulation.py` checks the worked example, simultaneous defaults, cycles, shared assets, reproducibility and input validation.
+- `build.py` embeds 97 network datasets in the HTML template. JavaScript computes the rounds locally when controls change. Edit `frontend/dashboard.html` to change the interface, then rebuild. Presets use whole crore amounts and integral bond losses.
+
+Run `.\.venv\Scripts\python.exe verify_dashboard.py` after rebuilding to compare the offline JavaScript with the Python model. This optional check requires Node.js 18 or newer.
+
+## Assumptions and scope
+
+The synthetic network uses seed 42. A single bond price drop is applied at the start. Support goes to the largest direct lender before defaults propagate. This illustrative rule has no optimality guarantee. Banks fail below zero capital. The dashboard labels surviving banks at or below 25% of starting capital as distressed. Each defaulted loan is written off once at zero recovery. Gross losses include write-offs at already failed banks and are not a net economic loss measure.
+
+Liquidity stress is future work. This synthetic model is for education only.

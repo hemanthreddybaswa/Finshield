@@ -1,0 +1,20 @@
+FinShield  |  Local Windows edition
+
+1. Extract the entire project before running it.
+2. Double-click start.bat. Allow time for the first launch.
+3. When the terminal says Uvicorn is running, open the URL printed in the terminal.
+   The default port is 8000. If busy, FinShield selects a free port.
+4. Leave the terminal open. Press Ctrl+C in that terminal to stop FinShield.
+
+Standard 64-bit Python 3.13 for Windows x64 runs with the included packages.
+Other Python versions (3.10+) need internet on the first launch.
+No hosting accounts or Node.js setup are needed.
+
+In Simulator, choose Network or Losses by round to inspect the same replay.
+
+For a quick test, select the four-bank demo, Bank A and a 120 crore loss.
+Set capital support to 30 crore for Bank B. Only Bank A should fail.
+
+Keep the data folder when moving your saved history to another installation.
+The .runtime folder is generated automatically. Leave the vendor ZIP intact.
+FinShield.html is a separate, limited demo. Use start.bat for all six tabs.
