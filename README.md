@@ -2,7 +2,7 @@
 
 **Simulate the Crisis. Identify the Risk. Protect the System**
 
-**PS6 · Interdependent Financial Network Contagion and Systemic Risk Simulation**
+# Interdependent Financial Network Contagion and Systemic Risk Simulation
 
 FinShield AI is a proposed web application for exploring how a financial shock at one bank can spread through a network of 20–50 synthetic banks. Users will be able to replay the same crisis with different rescue strategies and compare how many banks survive, how much they lose, and how much support each strategy costs.
 
